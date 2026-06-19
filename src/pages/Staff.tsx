@@ -48,12 +48,20 @@ export function Staff() {
   const loadData = async () => {
     if (!windowId) return;
     try {
-      const [wins, waiting] = await Promise.all([
+      const [wins, waiting, calls] = await Promise.all([
         windowsAPI.getAll(),
         ticketsAPI.getByWindow(windowId, '等待中'),
+        callAPI.getCurrentCall(),
       ]);
       setWindows(wins.filter(w => w.id !== windowId && w.status !== '暂停' && w.status !== '休息'));
       setWindowWaitingList(waiting);
+
+      const myCurrent = calls.find(c => c.window_id === windowId);
+      if (myCurrent) {
+        setCurrentTicket(myCurrent);
+      } else {
+        setCurrentTicket(null);
+      }
     } catch (error) {
       console.error('Failed to load staff data:', error);
     }
@@ -407,20 +415,35 @@ export function Staff() {
             </p>
 
             <div className="space-y-2 mb-6">
-              {windows.map((win) => (
-                <button
-                  key={win.id}
-                  onClick={() => setTransferToWindowId(win.id)}
-                  className={`w-full p-3 rounded-lg border-2 text-left transition-all ${
-                    transferToWindowId === win.id
-                      ? 'border-blue-500 bg-blue-50'
-                      : 'border-gray-200 hover:border-blue-300'
-                  }`}
-                >
-                  <p className="font-medium text-gray-800">{win.name}</p>
-                  <p className="text-sm text-gray-500">{win.type}</p>
-                </button>
-              ))}
+              {windows.map((win) => {
+                const isIdle = win.status === '空闲';
+                return (
+                  <button
+                    key={win.id}
+                    onClick={() => setTransferToWindowId(win.id)}
+                    className={`w-full p-3 rounded-lg border-2 text-left transition-all ${
+                      transferToWindowId === win.id
+                        ? 'border-blue-500 bg-blue-50'
+                        : 'border-gray-200 hover:border-blue-300'
+                    }`}
+                  >
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <p className="font-medium text-gray-800">{win.name}</p>
+                        <p className="text-sm text-gray-500">{win.type}</p>
+                      </div>
+                      <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+                        isIdle ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'
+                      }`}>
+                        {isIdle ? '空闲' : '办理中'}
+                      </span>
+                    </div>
+                    {!isIdle && (
+                      <p className="text-xs text-gray-400 mt-1">转办后将进入等待队列</p>
+                    )}
+                  </button>
+                );
+              })}
             </div>
 
             <div className="flex space-x-3">
