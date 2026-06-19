@@ -29,17 +29,18 @@ router.get('/load', async (_req: Request, res: Response) => {
 
 router.post('/', async (req: Request, res: Response) => {
   try {
-    const { name, number, type, services, status } = req.body;
+    const { name, number, type, serviceIds, services, status } = req.body;
+    const serviceList = serviceIds || services || [];
 
-    if (!name || !number || !type || !services) {
-      return res.status(400).json({ error: '缺少必要参数: name, number, type, services' });
+    if (!name || !number || !type) {
+      return res.status(400).json({ error: '缺少必要参数: name, number, type' });
     }
 
     const window = await createWindow(
       String(name),
       String(number),
       String(type),
-      Array.isArray(services) ? services.map(Number) : [],
+      Array.isArray(serviceList) ? serviceList.map(Number) : [],
       String(status || '空闲')
     );
 
@@ -52,9 +53,10 @@ router.post('/', async (req: Request, res: Response) => {
 router.put('/:id', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
-    const { name, number, type, services, status } = req.body;
+    const { name, number, type, serviceIds, services, status } = req.body;
+    const serviceList = serviceIds || services || [];
 
-    if (!name || !number || !type || !services || !status) {
+    if (!name || !number || !type) {
       return res.status(400).json({ error: '缺少必要参数' });
     }
 
@@ -63,8 +65,8 @@ router.put('/:id', async (req: Request, res: Response) => {
       String(name),
       String(number),
       String(type),
-      Array.isArray(services) ? services.map(Number) : [],
-      String(status)
+      Array.isArray(serviceList) ? serviceList.map(Number) : [],
+      String(status || '空闲')
     );
 
     if (!window) {

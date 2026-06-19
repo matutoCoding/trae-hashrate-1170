@@ -267,7 +267,7 @@ export async function getTimeSlots(serviceId: number, date: string): Promise<Tim
   return slots;
 }
 
-export async function getTicketById(ticketId: number): Promise<Ticket | null> {
+export async function getTicketById(ticketId: number): Promise<Ticket & { estimated_wait_time?: number; queue_position?: number } | null> {
   const db = await getDb();
   const ticket = await get<Ticket>(
     db,
@@ -279,7 +279,32 @@ export async function getTicketById(ticketId: number): Promise<Ticket | null> {
     [ticketId]
   );
 
-  return ticket;
+  if (!ticket || !ticket.window_id) return ticket;
+
+  const waitingResult = await get<{ count: number }>(
+    db,
+    `SELECT COUNT(*) as count FROM tickets
+     WHERE window_id = ? AND status = '等待中' AND created_at < (SELECT created_at FROM tickets WHERE id = ?)`,
+    [ticket.window_id, ticketId]
+  );
+
+  const avgResult = await get<{ avg: number | null }>(
+    db,
+    `SELECT AVG(strftime('%s', completed_at) - strftime('%s', called_at)) as avg
+     FROM tickets
+     WHERE window_id = ? AND status = '已完成' AND date(created_at) = date('now')`,
+    [ticket.window_id]
+  );
+
+  const avgMinutes = avgResult?.avg ? Math.round(avgResult.avg / 60) : 15;
+  const queuePos = ticket.status === '等待中' ? (waitingResult?.count || 0) + 1 : ticket.queue_position;
+  const waitMinutes = ticket.status === '已完成' || ticket.status === '已取消' ? 0 : (waitingResult?.count || 0) * avgMinutes;
+
+  return {
+    ...ticket,
+    queue_position: queuePos,
+    estimated_wait_time: waitMinutes
+  };
 }
 
 export { canHandleService };

@@ -52,7 +52,7 @@ export function Staff() {
         windowsAPI.getAll(),
         ticketsAPI.getByWindow(windowId, '等待中'),
       ]);
-      setWindows(wins.filter(w => w.id !== windowId && w.status === '空闲'));
+      setWindows(wins.filter(w => w.id !== windowId && w.status !== '暂停' && w.status !== '休息'));
       setWindowWaitingList(waiting);
     } catch (error) {
       console.error('Failed to load staff data:', error);
