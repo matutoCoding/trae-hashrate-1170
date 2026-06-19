@@ -139,7 +139,7 @@ export async function autoAssignTicket(
   slotId: string,
   citizenName: string,
   idCard: string
-): Promise<AssignmentResult & { ticket_id?: number; ticket_no?: string }> {
+): Promise<AssignmentResult & { ticket_id?: number; ticket_no?: string; window_name?: string; window_number?: string; queue_position?: number }> {
   const availableWindows = await getAvailableWindows(serviceId, slotId);
 
   if (availableWindows.length === 0) {
@@ -164,21 +164,26 @@ export async function autoAssignTicket(
     (t) => t.window_id === bestWindowId && t.status === '等待中'
   ).length;
 
+  const bestWindow = availableWindows.find(w => w.id === bestWindowId);
   const ticketNo = await generateTicketNo(serviceId, bestWindowId);
+  const queuePosition = windowWaitCount + 1;
 
   const insertResult = await run(
     db,
     `INSERT INTO tickets (ticket_no, service_id, window_id, citizen_name, id_card, slot_id, queue_position)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [ticketNo, serviceId, bestWindowId, citizenName, idCard, slotId, windowWaitCount + 1]
+    [ticketNo, serviceId, bestWindowId, citizenName, idCard, slotId, queuePosition]
   );
 
   return {
     success: true,
     window_id: bestWindowId,
+    window_name: bestWindow?.name,
+    window_number: bestWindow?.number,
     estimated_wait_time: await calculateEstimatedWaitTime(bestWindowId),
     ticket_id: insertResult.lastID,
-    ticket_no: ticketNo
+    ticket_no: ticketNo,
+    queue_position: queuePosition
   };
 }
 
@@ -266,7 +271,7 @@ export async function getTicketById(ticketId: number): Promise<Ticket | null> {
   const db = await getDb();
   const ticket = await get<Ticket>(
     db,
-    `SELECT t.*, s.name as service_name, w.number as window_number
+    `SELECT t.*, s.name as service_name, w.name as window_name, w.number as window_number
      FROM tickets t
      LEFT JOIN services s ON t.service_id = s.id
      LEFT JOIN windows w ON t.window_id = w.id

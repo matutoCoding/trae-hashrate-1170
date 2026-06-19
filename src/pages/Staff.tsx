@@ -129,14 +129,32 @@ export function Staff() {
     if (!windowId || !currentTicket || !transferToWindowId || loading) return;
     setLoading(true);
     try {
-      await callAPI.transfer(currentTicket.id, windowId, transferToWindowId);
+      const success = await callAPI.transfer(currentTicket.id, windowId, transferToWindowId);
       const targetWindow = windows.find(w => w.id === transferToWindowId);
-      showNotification(`已转至${targetWindow?.name}`, 'success');
-      setCurrentTicket(null);
-      setShowTransferModal(false);
-      setTransferToWindowId(null);
-    } catch (error) {
-      showNotification('转办失败', 'error');
+
+      if (success) {
+        const targetIsBusy = windows.find(w => w.id === transferToWindowId && (w.status === '办理中' || w.status === '叫号中'));
+
+        showNotification(
+          `转办成功！号码 ${currentTicket.ticket_no} 已转至 ${targetWindow?.name || '目标窗口'}\n` +
+          (targetIsBusy ? '目标窗口正忙，已进入等待队列' : '目标窗口空闲，立即办理'),
+          'success'
+        );
+
+        setCurrentTicket(null);
+        setShowTransferModal(false);
+        setTransferToWindowId(null);
+        removeTicket(currentTicket.id);
+
+        setTimeout(async () => {
+          await loadData();
+        }, 300);
+      } else {
+        showNotification('转办失败，请重试', 'error');
+      }
+    } catch (error: unknown) {
+      const err = error as { response?: { data?: { error?: string } } };
+      showNotification(err.response?.data?.error || '转办失败', 'error');
     } finally {
       setLoading(false);
     }

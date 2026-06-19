@@ -88,6 +88,18 @@ export const ticketsAPI = {
     });
     return response.data;
   },
+
+  search: async (keyword: string): Promise<Array<Ticket & { material_check?: MaterialCheck | null }>> => {
+    const response = await api.get('/tickets/search', {
+      params: { keyword },
+    });
+    return response.data;
+  },
+
+  cancel: async (id: number, reason?: string): Promise<Ticket> => {
+    const response = await api.post(`/tickets/${id}/cancel`, { reason });
+    return response.data;
+  },
 };
 
 export const callAPI = {

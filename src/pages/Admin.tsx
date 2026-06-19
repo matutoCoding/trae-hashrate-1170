@@ -1,11 +1,11 @@
 import { useState, useEffect } from 'react';
-import { Users, Monitor, Settings, BarChart3, Calendar, Plus, Edit2, Trash2, RefreshCw, Building2, Clock, CheckCircle2 } from 'lucide-react';
-import { windowsAPI, statisticsAPI, schedulesAPI, servicesAPI } from '../lib/api';
+import { Users, Monitor, Settings, BarChart3, Calendar, Plus, Edit2, Trash2, RefreshCw, Building2, Clock, CheckCircle2, Search, XCircle, FileText, Eye } from 'lucide-react';
+import { windowsAPI, statisticsAPI, schedulesAPI, servicesAPI, ticketsAPI } from '../lib/api';
 import { useStore } from '../store';
 import { useWebSocket } from '../hooks/useWebSocket';
-import type { Window, WindowLoad, DailyStats, WindowStats, LoadBalanceStats, Schedule, Service } from '../../shared';
+import type { Window, WindowLoad, DailyStats, WindowStats, LoadBalanceStats, Schedule, Service, Ticket, MaterialCheck } from '../../shared';
 
-type TabType = 'overview' | 'windows' | 'schedules' | 'statistics';
+type TabType = 'overview' | 'windows' | 'schedules' | 'statistics' | 'tickets';
 
 export function Admin() {
   const [activeTab, setActiveTab] = useState<TabType>('overview');
@@ -34,6 +34,11 @@ export function Admin() {
     endTime: '12:00:00',
     type: '工作' as '工作' | '休息' | '加班',
   });
+  const [searchKeyword, setSearchKeyword] = useState('');
+  const [searchedTickets, setSearchedTickets] = useState<Array<Ticket & { material_check?: MaterialCheck | null }>>([]);
+  const [searching, setSearching] = useState(false);
+  const [selectedTicket, setSelectedTicket] = useState<(Ticket & { material_check?: MaterialCheck | null }) | null>(null);
+  const [showTicketDetail, setShowTicketDetail] = useState(false);
 
   const { showNotification } = useStore();
   useWebSocket();
@@ -45,24 +50,24 @@ export function Admin() {
   const loadAllData = async () => {
     setLoading(true);
     try {
-      const [wins, loads] = await Promise.all([
+      const [wins, loads, svcs] = await Promise.all([
         windowsAPI.getAll(),
         windowsAPI.getLoad(),
+        servicesAPI.getAll(),
       ]);
       setWindows(wins);
       setWindowLoads(loads);
+      setServices(svcs);
 
       if (activeTab === 'overview' || activeTab === 'statistics') {
-        const [daily, winStats, lbStats, svcs] = await Promise.all([
+        const [daily, winStats, lbStats] = await Promise.all([
           statisticsAPI.getDaily(),
           statisticsAPI.getWindows(),
           statisticsAPI.getLoadBalance(),
-          servicesAPI.getAll(),
         ]);
         setDailyStats(daily);
         setWindowStats(winStats);
         setLoadBalanceStats(lbStats);
-        setServices(svcs);
       }
 
       if (activeTab === 'schedules') {
@@ -82,6 +87,12 @@ export function Admin() {
       return;
     }
 
+    if (!windowForm.serviceIds || windowForm.serviceIds.length === 0) {
+      if (!confirm('您还没有勾选任何可办业务，确定要保存吗？\n\n未配置业务的窗口无法接收取号。')) {
+        return;
+      }
+    }
+
     setLoading(true);
     try {
       if (editingWindow) {
@@ -95,8 +106,9 @@ export function Admin() {
       setEditingWindow(null);
       resetWindowForm();
       loadAllData();
-    } catch (error) {
-      showNotification('操作失败', 'error');
+    } catch (error: unknown) {
+      const err = error as { response?: { data?: { error?: string } } };
+      showNotification(err.response?.data?.error || '操作失败，请重试', 'error');
     } finally {
       setLoading(false);
     }
@@ -154,6 +166,49 @@ export function Admin() {
     }
   };
 
+  const handleSearchTickets = async () => {
+    if (!searchKeyword.trim()) {
+      showNotification('请输入搜索关键词', 'error');
+      return;
+    }
+    setSearching(true);
+    try {
+      const result = await ticketsAPI.search(searchKeyword.trim());
+      setSearchedTickets(result);
+      if (result.length === 0) {
+        showNotification('未找到匹配的取号记录', 'info');
+      }
+    } catch (error: unknown) {
+      const err = error as { response?: { data?: { error?: string } } };
+      showNotification(err.response?.data?.error || '搜索失败', 'error');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleCancelTicket = async (ticket: Ticket) => {
+    const reason = prompt('请输入取消原因（可选）：');
+    if (reason === null) return;
+    if (!confirm(`确定要取消号码 ${ticket.ticket_no} 吗？`)) return;
+
+    try {
+      await ticketsAPI.cancel(ticket.id, reason || undefined);
+      showNotification('号码已取消', 'success');
+      setSelectedTicket(null);
+      setShowTicketDetail(false);
+      handleSearchTickets();
+      loadAllData();
+    } catch (error: unknown) {
+      const err = error as { response?: { data?: { error?: string } } };
+      showNotification(err.response?.data?.error || '取消失败', 'error');
+    }
+  };
+
+  const handleViewTicketDetail = (ticket: Ticket & { material_check?: MaterialCheck | null }) => {
+    setSelectedTicket(ticket);
+    setShowTicketDetail(true);
+  };
+
   const handleDeleteSchedule = async (id: number) => {
     if (!confirm('确定要删除此排期吗？')) return;
     try {
@@ -169,6 +224,7 @@ export function Admin() {
     { id: 'overview' as TabType, label: '总览', icon: Monitor },
     { id: 'windows' as TabType, label: '窗口管理', icon: Building2 },
     { id: 'schedules' as TabType, label: '排期管理', icon: Calendar },
+    { id: 'tickets' as TabType, label: '号码查询', icon: Search },
     { id: 'statistics' as TabType, label: '数据统计', icon: BarChart3 },
   ];
 
@@ -450,6 +506,123 @@ export function Admin() {
         </div>
       )}
 
+      {activeTab === 'tickets' && (
+        <div className="space-y-6">
+          <div className="bg-white rounded-xl p-6 shadow-sm">
+            <h2 className="text-xl font-bold text-gray-800 mb-4">号码查询</h2>
+            <p className="text-gray-500 text-sm mb-4">
+              支持按号码、身份证号、姓名搜索取号记录，可查看当前状态、所属窗口和材料预审情况
+            </p>
+            <div className="flex space-x-3 mb-6">
+              <input
+                type="text"
+                value={searchKeyword}
+                onChange={(e) => setSearchKeyword(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleSearchTickets()}
+                placeholder="输入号码、身份证号或姓名搜索..."
+                className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              />
+              <button
+                onClick={handleSearchTickets}
+                disabled={searching}
+                className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center space-x-2"
+              >
+                <Search className="w-5 h-5" />
+                <span>{searching ? '搜索中...' : '搜索'}</span>
+              </button>
+            </div>
+
+            {searchedTickets.length > 0 && (
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr className="border-b border-gray-200">
+                      <th className="text-left py-3 px-4 font-medium text-gray-600">号码</th>
+                      <th className="text-left py-3 px-4 font-medium text-gray-600">业务类型</th>
+                      <th className="text-left py-3 px-4 font-medium text-gray-600">申请人</th>
+                      <th className="text-left py-3 px-4 font-medium text-gray-600">窗口</th>
+                      <th className="text-left py-3 px-4 font-medium text-gray-600">状态</th>
+                      <th className="text-left py-3 px-4 font-medium text-gray-600">材料预审</th>
+                      <th className="text-left py-3 px-4 font-medium text-gray-600">取号时间</th>
+                      <th className="text-left py-3 px-4 font-medium text-gray-600">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {searchedTickets.map((ticket) => (
+                      <tr key={ticket.id} className="border-b border-gray-100 hover:bg-gray-50">
+                        <td className="py-3 px-4 font-medium text-gray-800">{ticket.ticket_no}</td>
+                        <td className="py-3 px-4 text-gray-600">{ticket.service_name || '-'}</td>
+                        <td className="py-3 px-4 text-gray-600">{ticket.citizen_name}</td>
+                        <td className="py-3 px-4 text-gray-600">
+                          {ticket.window_number ? `${ticket.window_number}号 ${ticket.window_name || ''}` : '-'}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+                            ticket.status === '已完成' ? 'bg-green-100 text-green-700' :
+                            ticket.status === '办理中' ? 'bg-blue-100 text-blue-700' :
+                            ticket.status === '叫号中' ? 'bg-yellow-100 text-yellow-700' :
+                            ticket.status === '已取消' ? 'bg-gray-100 text-gray-500' :
+                            'bg-indigo-100 text-indigo-700'
+                          }`}>
+                            {ticket.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-gray-600">
+                          {ticket.material_check ? (
+                            <span className={ticket.material_check.is_complete ? 'text-green-600' : 'text-amber-600'}>
+                              {ticket.material_check.is_complete ? '材料齐全' : '材料不齐'}
+                            </span>
+                          ) : (
+                            <span className="text-gray-400">未登记</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-gray-500 text-sm">
+                          {ticket.created_at ? new Date(ticket.created_at).toLocaleString('zh-CN') : '-'}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex space-x-2">
+                            <button
+                              onClick={() => handleViewTicketDetail(ticket)}
+                              className="p-1 text-blue-600 hover:bg-blue-50 rounded transition-colors"
+                              title="查看详情"
+                            >
+                              <Eye className="w-4 h-4" />
+                            </button>
+                            {(ticket.status === '等待中' || ticket.status === '叫号中' || ticket.status === '办理中') && (
+                              <button
+                                onClick={() => handleCancelTicket(ticket)}
+                                className="p-1 text-red-600 hover:bg-red-50 rounded transition-colors"
+                                title="取消号码"
+                              >
+                                <XCircle className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {!searching && searchedTickets.length === 0 && searchKeyword && (
+              <div className="text-center py-12 text-gray-400">
+                <Search className="w-12 h-12 mx-auto mb-3 opacity-30" />
+                <p>未找到匹配的取号记录</p>
+              </div>
+            )}
+
+            {!searchKeyword && searchedTickets.length === 0 && (
+              <div className="text-center py-12 text-gray-400">
+                <FileText className="w-12 h-12 mx-auto mb-3 opacity-30" />
+                <p>请输入关键词搜索取号记录</p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {activeTab === 'statistics' && (
         <div className="space-y-6">
           <div className="bg-white rounded-xl p-6 shadow-sm">
@@ -727,6 +900,138 @@ export function Admin() {
               >
                 {loading ? '保存中...' : '保存'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showTicketDetail && selectedTicket && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl w-full max-w-lg shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="p-6 border-b border-gray-100 flex justify-between items-center">
+              <h3 className="text-lg font-bold text-gray-800">号码详情</h3>
+              <button
+                onClick={() => setShowTicketDetail(false)}
+                className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+              >
+                <XCircle className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-5">
+              <div className="text-center bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl p-6">
+                <div className="text-sm text-gray-500 mb-1">取号号码</div>
+                <div className="text-4xl font-bold text-blue-600 tracking-wider">{selectedTicket.ticket_no}</div>
+                <div className="mt-2">
+                  <span className={`px-3 py-1 rounded-full text-sm font-medium ${
+                    selectedTicket.status === '已完成' ? 'bg-green-100 text-green-700' :
+                    selectedTicket.status === '办理中' ? 'bg-blue-100 text-blue-700' :
+                    selectedTicket.status === '叫号中' ? 'bg-yellow-100 text-yellow-700' :
+                    selectedTicket.status === '已取消' ? 'bg-gray-100 text-gray-500' :
+                    'bg-indigo-100 text-indigo-700'
+                  }`}>
+                    {selectedTicket.status}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4 text-sm">
+                <div>
+                  <p className="text-gray-500 mb-1">业务类型</p>
+                  <p className="font-medium text-gray-800">{selectedTicket.service_name || '-'}</p>
+                </div>
+                <div>
+                  <p className="text-gray-500 mb-1">申请人</p>
+                  <p className="font-medium text-gray-800">{selectedTicket.citizen_name}</p>
+                </div>
+                <div>
+                  <p className="text-gray-500 mb-1">身份证号</p>
+                  <p className="font-medium text-gray-800">{selectedTicket.id_card || '-'}</p>
+                </div>
+                <div>
+                  <p className="text-gray-500 mb-1">所属窗口</p>
+                  <p className="font-medium text-gray-800">
+                    {selectedTicket.window_number ? `${selectedTicket.window_number}号 ${selectedTicket.window_name || ''}` : '-'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-gray-500 mb-1">排队位置</p>
+                  <p className="font-medium text-gray-800">第 {selectedTicket.queue_position || '-'} 位</p>
+                </div>
+                <div>
+                  <p className="text-gray-500 mb-1">取号时间</p>
+                  <p className="font-medium text-gray-800">
+                    {selectedTicket.created_at ? new Date(selectedTicket.created_at).toLocaleString('zh-CN') : '-'}
+                  </p>
+                </div>
+                {selectedTicket.called_at && (
+                  <div>
+                    <p className="text-gray-500 mb-1">叫号时间</p>
+                    <p className="font-medium text-gray-800">{new Date(selectedTicket.called_at).toLocaleString('zh-CN')}</p>
+                  </div>
+                )}
+                {selectedTicket.completed_at && (
+                  <div>
+                    <p className="text-gray-500 mb-1">完成时间</p>
+                    <p className="font-medium text-gray-800">{new Date(selectedTicket.completed_at).toLocaleString('zh-CN')}</p>
+                  </div>
+                )}
+              </div>
+
+              <div className="border-t border-gray-100 pt-4">
+                <h4 className="font-medium text-gray-800 mb-3 flex items-center">
+                  <FileText className="w-4 h-4 mr-2" />
+                  材料预审情况
+                </h4>
+                {selectedTicket.material_check ? (
+                  <div className="bg-gray-50 rounded-lg p-4 space-y-2 text-sm">
+                    <div className="flex justify-between">
+                      <span className="text-gray-500">材料状态</span>
+                      <span className={`font-medium ${selectedTicket.material_check.is_complete ? 'text-green-600' : 'text-amber-600'}`}>
+                        {selectedTicket.material_check.is_complete ? '材料齐全' : '材料不齐'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-gray-500">提交材料：</span>
+                      <span className="text-gray-800">{selectedTicket.material_check.materials}</span>
+                    </div>
+                    {selectedTicket.material_check.remark && (
+                      <div>
+                        <span className="text-gray-500">备注：</span>
+                        <span className="text-gray-800">{selectedTicket.material_check.remark}</span>
+                      </div>
+                    )}
+                    <div className="text-xs text-gray-400">
+                      登记时间：{selectedTicket.material_check.created_at ? new Date(selectedTicket.material_check.created_at).toLocaleString('zh-CN') : '-'}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-gray-400 text-sm bg-gray-50 rounded-lg p-4">暂无材料预审记录</p>
+                )}
+              </div>
+
+              {selectedTicket.remark && (
+                <div className="border-t border-gray-100 pt-4">
+                  <h4 className="font-medium text-gray-800 mb-2">备注</h4>
+                  <p className="text-gray-600 text-sm">{selectedTicket.remark}</p>
+                </div>
+              )}
+            </div>
+            <div className="p-6 border-t border-gray-100 flex space-x-3">
+              <button
+                onClick={() => setShowTicketDetail(false)}
+                className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors"
+              >
+                关闭
+              </button>
+              {(selectedTicket.status === '等待中' || selectedTicket.status === '叫号中' || selectedTicket.status === '办理中') && (
+                <button
+                  onClick={() => handleCancelTicket(selectedTicket)}
+                  className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors flex items-center justify-center space-x-1"
+                >
+                  <XCircle className="w-4 h-4" />
+                  <span>取消号码</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

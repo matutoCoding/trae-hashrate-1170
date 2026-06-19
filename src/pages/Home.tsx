@@ -275,39 +275,88 @@ export function Home() {
       <p className="text-gray-500 mb-8">请妥善保管您的号码，按时到达窗口办理</p>
 
       {createdTicket && (
-        <div className="bg-gradient-to-br from-blue-600 to-blue-800 rounded-2xl p-8 max-w-md mx-auto text-white shadow-2xl">
-          <div className="text-center">
-            <div className="text-blue-200 mb-2">您的号码</div>
-            <div className="text-6xl font-bold mb-4">{createdTicket.ticket_no}</div>
-            <div className="space-y-2 text-blue-100">
-              <p>业务类型：{selectedService?.name}</p>
-              <p>办理窗口：{createdTicket.window_name || '系统自动分配'}</p>
-              <p>预约时间：{selectedDate} {selectedSlot?.time}</p>
-              <p>姓名：{citizenName}</p>
+        <div className="max-w-2xl mx-auto">
+          <div className="bg-gradient-to-br from-blue-600 to-blue-800 rounded-2xl p-8 text-white shadow-2xl mb-6">
+            <div className="text-center">
+              <div className="text-blue-200 mb-2">您的号码</div>
+              <div className="text-6xl font-bold mb-6 tracking-wider">{createdTicket.ticket_no}</div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4 text-sm">
+              <div className="bg-white/10 rounded-lg p-4">
+                <p className="text-blue-200 mb-1">业务类型</p>
+                <p className="font-medium text-white">{selectedService?.name}</p>
+              </div>
+              <div className="bg-white/10 rounded-lg p-4">
+                <p className="text-blue-200 mb-1">办理窗口</p>
+                <p className="font-medium text-white">
+                  {createdTicket.window_number || '-'} {createdTicket.window_name || ''}
+                </p>
+              </div>
+              <div className="bg-white/10 rounded-lg p-4">
+                <p className="text-blue-200 mb-1">预约时间</p>
+                <p className="font-medium text-white">{selectedDate} {selectedSlot?.time}</p>
+              </div>
+              <div className="bg-white/10 rounded-lg p-4">
+                <p className="text-blue-200 mb-1">排队位置</p>
+                <p className="font-medium text-white">
+                  第 {createdTicket.queue_position || 1} 位
+                </p>
+              </div>
+              <div className="bg-white/10 rounded-lg p-4">
+                <p className="text-blue-200 mb-1">预计等待</p>
+                <p className="font-medium text-white">
+                  {(createdTicket as any).estimated_wait_time || 0} 分钟
+                </p>
+              </div>
+              <div className="bg-white/10 rounded-lg p-4">
+                <p className="text-blue-200 mb-1">申请人</p>
+                <p className="font-medium text-white">{citizenName}</p>
+              </div>
             </div>
           </div>
 
-          <div className="mt-6 pt-6 border-t border-blue-400/30 text-center">
-            <p className="text-sm text-blue-200">
-              请在办理时间前15分钟到达大厅，过号需重新取号
-            </p>
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-6 text-left">
+            <h3 className="font-bold text-amber-800 mb-3 flex items-center">
+              <Clock className="w-5 h-5 mr-2" />
+              办理指引
+            </h3>
+            <ul className="text-amber-700 text-sm space-y-2">
+              <li>• 请在预约时间前 <span className="font-medium">15分钟</span> 到达政务大厅</li>
+              <li>• 到 <span className="font-medium">{createdTicket.window_number || '指定'}</span> 号窗口等候叫号，留意大屏叫号信息</li>
+              <li>• 叫号后请在 <span className="font-medium">3分钟</span> 内到达窗口，过号需重新取号</li>
+              <li>• 请携带身份证及相关材料原件办理</li>
+              <li>• 当前前方还有 <span className="font-medium">{Math.max(0, (createdTicket.queue_position || 1) - 1)} 人</span> 等待，预计等待约 <span className="font-medium">{(createdTicket as any).estimated_wait_time || 0} 分钟</span></li>
+            </ul>
           </div>
         </div>
       )}
 
-      <button
-        onClick={() => {
-          setStep('select-service');
-          setSelectedService(null);
-          setSelectedSlot(null);
-          setCitizenName('');
-          setIdCard('');
-          setCreatedTicket(null);
-        }}
-        className="mt-8 px-8 py-3 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 transition-colors"
-      >
-        继续取号
-      </button>
+      <div className="mt-8 flex justify-center space-x-4">
+        <button
+          onClick={() => {
+            if (createdTicket) {
+              ticketsAPI.getById(createdTicket.id).then(t => setCreatedTicket(t)).catch(() => {});
+            }
+          }}
+          className="px-6 py-3 bg-gray-100 text-gray-700 font-medium rounded-lg hover:bg-gray-200 transition-colors"
+        >
+          刷新状态
+        </button>
+        <button
+          onClick={() => {
+            setStep('select-service');
+            setSelectedService(null);
+            setSelectedSlot(null);
+            setCitizenName('');
+            setIdCard('');
+            setCreatedTicket(null);
+          }}
+          className="px-6 py-3 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 transition-colors"
+        >
+          继续取号
+        </button>
+      </div>
     </div>
   );
 
