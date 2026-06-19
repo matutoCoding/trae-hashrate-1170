@@ -151,6 +151,13 @@ export async function getAllWindowsLoad(): Promise<WindowLoad[]> {
       (t) => t.id === window.current_ticket_id
     ) || null;
 
+    const maxWait = 20;
+    const loadPercentage = Math.min(100, Math.round(
+      (waitingCount / maxWait) * 50 +
+      (completedToday?.count || 0) / Math.max(1, 50) * 30 +
+      Math.max(0, (100 - score.score)) / 100 * 20
+    ));
+
     loads.push({
       window_id: window.id,
       window_name: window.name,
@@ -160,7 +167,8 @@ export async function getAllWindowsLoad(): Promise<WindowLoad[]> {
       completed_today: completedToday?.count || 0,
       avg_processing_time: avgProcessingTime,
       current_ticket: currentTicket,
-      load_score: score.score
+      load_score: Math.max(0, Math.round(score.score * 10) / 10),
+      load_percentage: loadPercentage
     });
   }
 

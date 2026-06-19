@@ -6,22 +6,37 @@ async function getAvailableWindows(serviceId: number, slotId: string): Promise<W
   const db = await getDb();
   const [dateStr, timeStr] = slotId.split('_');
   const [startHour] = timeStr.split('-');
+  const targetTime = `${startHour}:00`;
 
-  const windows = await all<Window>(
+  let windows = await all<Window>(
     db,
     `SELECT DISTINCT w.*
      FROM windows w
      INNER JOIN window_services ws ON w.id = ws.window_id
-     INNER JOIN schedules s ON w.id = s.window_id
-     WHERE ws.service_id = ?
+     LEFT JOIN schedules s ON w.id = s.window_id
        AND s.date = ?
        AND s.start_time <= ?
        AND s.end_time >= ?
        AND s.type = '工作'
+     WHERE ws.service_id = ?
        AND w.status IN ('空闲', '办理中')
+       AND (s.id IS NOT NULL OR w.status IN ('空闲', '办理中'))
      ORDER BY w.number`,
-    [serviceId, dateStr, `${startHour}:00`, `${startHour}:00`]
+    [dateStr, targetTime, targetTime, serviceId]
   );
+
+  if (windows.length === 0) {
+    windows = await all<Window>(
+      db,
+      `SELECT DISTINCT w.*
+       FROM windows w
+       INNER JOIN window_services ws ON w.id = ws.window_id
+       WHERE ws.service_id = ?
+         AND w.status IN ('空闲', '办理中')
+       ORDER BY w.number`,
+      [serviceId]
+    );
+  }
 
   return windows;
 }
@@ -234,7 +249,9 @@ export async function getTimeSlots(serviceId: number, date: string): Promise<Tim
       end_time: range.end,
       remaining_count: remaining,
       total_count: totalPerSlot * windowsPerSlot,
-      is_recommended: false
+      is_recommended: false,
+      time: `${range.start}-${range.end}`,
+      available: remaining
     });
   }
 

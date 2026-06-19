@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Users, Monitor, Settings, BarChart3, Calendar, Plus, Edit2, Trash2, RefreshCw, Building2 } from 'lucide-react';
+import { Users, Monitor, Settings, BarChart3, Calendar, Plus, Edit2, Trash2, RefreshCw, Building2, Clock, CheckCircle2 } from 'lucide-react';
 import { windowsAPI, statisticsAPI, schedulesAPI, servicesAPI } from '../lib/api';
 import { useStore } from '../store';
 import { useWebSocket } from '../hooks/useWebSocket';
@@ -279,7 +279,7 @@ export function Admin() {
                 </div>
                 <div>
                   <p className="text-gray-500 text-sm">均衡度评分</p>
-                  <p className="text-3xl font-bold text-gray-800">{loadBalanceStats?.balance_score || 0}%</p>
+                  <p className="text-3xl font-bold text-gray-800">{Math.max(0, Math.min(100, Number(loadBalanceStats?.balance_score) || 0))}%</p>
                 </div>
               </div>
             </div>
@@ -288,23 +288,27 @@ export function Admin() {
           <div className="bg-white rounded-xl p-6 shadow-sm">
             <h3 className="text-lg font-bold text-gray-800 mb-4">窗口负载情况</h3>
             <div className="space-y-4">
-              {windowLoads.map((load) => (
-                <div key={load.window_id} className="flex items-center space-x-4">
-                  <div className="w-32 font-medium text-gray-700">{load.window_name}</div>
-                  <div className="flex-1">
-                    <div className="h-4 bg-gray-100 rounded-full overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all ${getLoadColor(load.load_percentage)}`}
-                        style={{ width: `${Math.min(load.load_percentage, 100)}%` }}
-                      />
+              {windowLoads.map((load) => {
+                const pct = Math.max(0, Math.min(100, Number(load.load_percentage) || 0));
+                const wait = Number(load.waiting_count) || 0;
+                return (
+                  <div key={load.window_id} className="flex items-center space-x-4">
+                    <div className="w-32 font-medium text-gray-700">{load.window_name}</div>
+                    <div className="flex-1">
+                      <div className="h-4 bg-gray-100 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all ${getLoadColor(pct)}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                    <div className="w-24 text-right">
+                      <span className="font-medium text-gray-800">{wait}人等待</span>
+                      <span className="text-gray-400 text-sm ml-2">({Math.round(pct)}%)</span>
                     </div>
                   </div>
-                  <div className="w-24 text-right">
-                    <span className="font-medium text-gray-800">{load.waiting_count}人等待</span>
-                    <span className="text-gray-400 text-sm ml-2">({Math.round(load.load_percentage)}%)</span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -457,11 +461,11 @@ export function Admin() {
               </div>
               <div className="text-center">
                 <p className="text-sm text-gray-500">平均窗口负载</p>
-                <p className="text-2xl font-bold text-gray-800">{loadBalanceStats?.avg_window_load || 0}</p>
+                <p className="text-2xl font-bold text-gray-800">{Number(loadBalanceStats?.avg_window_load) || 0}</p>
               </div>
               <div className="text-center">
                 <p className="text-sm text-gray-500">负载标准差</p>
-                <p className="text-2xl font-bold text-gray-800">{loadBalanceStats?.load_std_dev || 0}</p>
+                <p className="text-2xl font-bold text-gray-800">{Number(loadBalanceStats?.load_std_dev) || 0}</p>
               </div>
               <div className="text-center">
                 <p className="text-sm text-gray-500">最高/最低负载窗口</p>
@@ -470,14 +474,21 @@ export function Admin() {
                 </p>
               </div>
               <div className="text-center">
-                <p className="text-sm text-gray-500">均衡度评分</p>
-                <p className={`text-2xl font-bold ${
-                  (loadBalanceStats?.balance_score || 0) >= 80 ? 'text-green-600' :
-                  (loadBalanceStats?.balance_score || 0) >= 60 ? 'text-yellow-600' :
-                  'text-red-600'
-                }`}>
-                  {loadBalanceStats?.balance_score || 0}%
-                </p>
+                {(() => {
+                  const bs = Math.max(0, Math.min(100, Number(loadBalanceStats?.balance_score) || 0));
+                  return (
+                    <>
+                      <p className="text-sm text-gray-500">均衡度评分</p>
+                      <p className={`text-2xl font-bold ${
+                        bs >= 80 ? 'text-green-600' :
+                        bs >= 60 ? 'text-yellow-600' :
+                        'text-red-600'
+                      }`}>
+                        {bs}%
+                      </p>
+                    </>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -495,28 +506,33 @@ export function Admin() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-200">
-                  {windowStats.map((stat) => (
-                    <tr key={stat.window_id} className="hover:bg-gray-50">
-                      <td className="px-4 py-3 font-medium text-gray-800">{stat.window_name}</td>
-                      <td className="px-4 py-3 text-gray-600">{stat.total_processed}</td>
-                      <td className="px-4 py-3 text-gray-600">{stat.avg_processing_time}</td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center space-x-2">
-                          <div className="w-24 h-2 bg-gray-100 rounded-full overflow-hidden">
-                            <div
-                              className={`h-full rounded-full ${
-                                stat.utilization_rate >= 80 ? 'bg-green-500' :
-                                stat.utilization_rate >= 50 ? 'bg-yellow-500' :
-                                'bg-red-500'
-                              }`}
-                              style={{ width: `${Math.min(stat.utilization_rate, 100)}%` }}
-                            />
+                  {windowStats.map((stat) => {
+                    const ur = Math.max(0, Math.min(100, Number(stat.utilization_rate) || 0));
+                    const tp = Number(stat.total_processed) || 0;
+                    const apt = Number(stat.avg_processing_time) || 0;
+                    return (
+                      <tr key={stat.window_id} className="hover:bg-gray-50">
+                        <td className="px-4 py-3 font-medium text-gray-800">{stat.window_name}</td>
+                        <td className="px-4 py-3 text-gray-600">{tp}</td>
+                        <td className="px-4 py-3 text-gray-600">{apt}</td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center space-x-2">
+                            <div className="w-24 h-2 bg-gray-100 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${
+                                  ur >= 80 ? 'bg-green-500' :
+                                  ur >= 50 ? 'bg-yellow-500' :
+                                  'bg-red-500'
+                                }`}
+                                style={{ width: `${ur}%` }}
+                              />
+                            </div>
+                            <span className="text-sm text-gray-600">{ur}%</span>
                           </div>
-                          <span className="text-sm text-gray-600">{stat.utilization_rate}%</span>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -719,22 +735,4 @@ export function Admin() {
   );
 }
 
-function CheckCircle2(props: { className: string }) {
-  return (
-    <svg
-      {...props}
-      xmlns="http://www.w3.org/2000/svg"
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z" />
-      <path d="m9 12 2 2 4-4" />
-    </svg>
-  );
-}
+

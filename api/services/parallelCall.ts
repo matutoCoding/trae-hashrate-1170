@@ -205,11 +205,13 @@ export async function transferTicket(
   const db = await getDb();
   const ticket = await get<Ticket>(
     db,
-    `SELECT * FROM tickets WHERE id = ? AND window_id = ? AND status = '等待中'`,
+    `SELECT * FROM tickets WHERE id = ? AND window_id = ? AND status IN ('等待中', '叫号中', '办理中')`,
     [ticketId, fromWindowId]
   );
 
   if (!ticket) return false;
+
+  const wasActive = ticket.status === '叫号中' || ticket.status === '办理中';
 
   const toWaitCount = await get<{ count: number }>(
     db,
@@ -218,15 +220,48 @@ export async function transferTicket(
     [toWindowId]
   );
 
+  const toCurrentTicket = await get<{ current_ticket_id: number | null }>(
+    db,
+    'SELECT current_ticket_id FROM windows WHERE id = ?',
+    [toWindowId]
+  );
+
+  const toHasActive = toCurrentTicket?.current_ticket_id !== null;
+  const newQueuePosition = toHasActive ? (toWaitCount?.count || 0) + 1 : 1;
+  const newStatus = toHasActive ? '等待中' : '叫号中';
+
   await run(
     db,
-    `UPDATE tickets SET window_id = ?, queue_position = ? WHERE id = ?`,
-    [toWindowId, (toWaitCount?.count || 0) + 1, ticketId]
+    `UPDATE tickets SET window_id = ?, queue_position = ?, status = ?, called_at = CASE WHEN ? = '叫号中' THEN datetime('now') ELSE called_at END WHERE id = ?`,
+    [toWindowId, newQueuePosition, newStatus, newStatus, ticketId]
   );
+
+  if (wasActive) {
+    await run(
+      db,
+      `UPDATE windows SET current_ticket_id = NULL, status = '空闲' WHERE id = ?`,
+      [fromWindowId]
+    );
+    broadcastMessage('WINDOW_STATUS', { windowId: fromWindowId, status: '空闲' });
+  }
+
+  if (!toHasActive) {
+    await run(
+      db,
+      `UPDATE windows SET current_ticket_id = ?, status = '办理中' WHERE id = ?`,
+      [ticketId, toWindowId]
+    );
+    const transferredTicket = await getTicketById(ticketId);
+    if (transferredTicket) {
+      broadcastMessage('NEW_CALL', { windowId: toWindowId, ticket: transferredTicket });
+    }
+    broadcastMessage('WINDOW_STATUS', { windowId: toWindowId, status: '办理中' });
+  }
 
   await updateQueuePositions(fromWindowId);
   await updateQueuePositions(toWindowId);
 
+  broadcastMessage('TICKET_UPDATE', { ticketId, window_id: toWindowId, status: newStatus });
   broadcastMessage('QUEUE_UPDATE', {
     windowId: fromWindowId,
     queue: await getWindowQueue(fromWindowId)

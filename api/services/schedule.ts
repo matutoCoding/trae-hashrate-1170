@@ -221,12 +221,37 @@ export async function getLoadBalanceStats(
   };
 }
 
-export async function getWindows(): Promise<Array<{ id: number; name: string; number: string; type: string; status: string }>> {
+export async function getWindows(): Promise<Array<{
+  id: number; name: string; number: string; type: string; status: string;
+  current_ticket_id: number | null; created_at: string;
+  service_ids: number[]; service_names: string[];
+}>> {
   const db = await getDb();
-  return await all<{ id: number; name: string; number: string; type: string; status: string }>(
+  const windows = await all<{
+    id: number; name: string; number: string; type: string; status: string;
+    current_ticket_id: number | null; created_at: string;
+  }>(
     db,
-    `SELECT id, name, number, type, status FROM windows ORDER BY number`
+    `SELECT id, name, number, type, status, current_ticket_id, created_at FROM windows ORDER BY number`
   );
+
+  const result = [];
+  for (const win of windows) {
+    const services = await all<{ id: number; name: string }>(
+      db,
+      `SELECT s.id, s.name FROM services s
+       INNER JOIN window_services ws ON s.id = ws.service_id
+       WHERE ws.window_id = ? ORDER BY s.name`,
+      [win.id]
+    );
+    result.push({
+      ...win,
+      service_ids: services.map(s => s.id),
+      service_names: services.map(s => s.name)
+    });
+  }
+
+  return result;
 }
 
 export async function createWindow(
